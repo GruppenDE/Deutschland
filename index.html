@@ -3630,48 +3630,38 @@ function paginaDeGrupo(nombre){
   return null;
 }
 
+async function _copiarEnlace(url){
+  try{ await navigator.clipboard.writeText(url); return true; }catch(e){}
+  try{
+    const ta=document.createElement("textarea");
+    ta.value=url; ta.style.position="fixed"; ta.style.opacity="0";
+    document.body.appendChild(ta); ta.select();
+    const ok=document.execCommand("copy");
+    ta.remove(); return ok;
+  }catch(e){ return false; }
+}
+
 async function compartirGrupo(btn,nombre,plataforma,descripcion,img){
   const url=urlGrupo(nombre);
   const texto=`📢 ${nombre}${descripcion?`\n${descripcion}`:""}\n\n🔗 ${url}`;
 
-  if(navigator.share){
-    // 1) Intentar compartir con la FOTO del grupo adjunta (WhatsApp, etc. la muestran directamente)
-    if(img && navigator.canShare){
-      try{
-        const resp=await fetch(img,{mode:"cors"});
-        const blob=await resp.blob();
-        const ext=(blob.type.split("/")[1]||"jpg").split("+")[0];
-        const file=new File([blob],`${generarSlug(nombre)||"grupo"}.${ext}`,{type:blob.type});
-        if(navigator.canShare({files:[file]})){
-          await navigator.share({title:nombre,text:texto,files:[file]});
-          return;
-        }
-      }catch(e){
-        if(e && e.name==="AbortError") return; // el usuario cerró el share sheet
-        console.warn("compartirGrupo: no se pudo adjuntar la foto, se comparte solo el link.",e);
-      }
-    }
-    // 2) Sin foto adjunta: compartir título + descripción + enlace (WhatsApp/Telegram
-    //    generan su propia vista previa con foto/info a partir del enlace)
-    try{
-      await navigator.share({title:nombre,text:texto,url});
-      return;
-    }catch(e){
-      if(e && e.name==="AbortError") return;
-    }
-  }
-
-  navigator.clipboard.writeText(texto).then(()=>{
+  // 1) Siempre copiar el enlace y mostrarlo (así el usuario lo ve y lo puede pegar)
+  const copiado=await _copiarEnlace(url);
+  if(btn){
     const original=btn.innerHTML;
     btn.classList.add("copiado");
     btn.innerHTML='<span class="compartir-ico">✓</span> Link kopiert!';
-    setTimeout(()=>{
-      btn.classList.remove("copiado");
-      btn.innerHTML=original;
-    },1800);
-  }).catch(()=>{
-    prompt("Link kopieren:",texto);
-  });
+    setTimeout(()=>{ btn.classList.remove("copiado"); btn.innerHTML=original; },1800);
+  }
+  mostrarToast(copiado?`🔗 Link kopiert: ${url}`:`🔗 ${url}`,"🔗");
+  if(!copiado){ prompt("Link kopieren:",url); }
+
+  // 2) En móvil, además abrir el menú de compartir (WhatsApp, Telegram, etc.)
+  const esMovil=window.matchMedia&&window.matchMedia("(pointer:coarse)").matches;
+  if(navigator.share&&esMovil){
+    try{ await navigator.share({title:nombre,text:texto,url}); }
+    catch(e){ /* cancelado por el usuario */ }
+  }
 }
 
 async function compartirPerfilUsuario(btn,correo,nombre,foto){
