@@ -5,6 +5,7 @@
  <meta charset="UTF-8">
  <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
  <title>GruppenDE</title>
+ <script>if(/^\/group\/join\//i.test(location.pathname)){document.write('<base href="/">');}</script>
  <!-- ═══ PWA — Manifest & Meta Tags ═══ -->
  <link rel="manifest" href="manifest.json?v=2">
  <meta name="theme-color" content="#1FAF55">
@@ -3505,10 +3506,12 @@ function animarNumero(btn, nuevoVal, subiendo){
 
 function aplicarGrupoDesdeURL(){
   const params=new URLSearchParams(window.location.search);
-  const slug=params.get("grupo");
+  let slug=params.get("grupo");
+  const mPath=window.location.pathname.match(/\/group\/join\/([^/?#]+)/i);
+  if(!slug&&mPath){ try{ slug=decodeURIComponent(mPath[1]); }catch(e){ slug=mPath[1]; } }
   if(!slug) return;
 
-  const grupo=grupoPorSlug(slug);
+  const grupo=grupoPorEnlace(slug);
   if(!grupo) return; // enlace inválido o grupo ya no existe
   const nombre=grupo.nombre;
 
@@ -3563,9 +3566,37 @@ function generarSlug(nombre){
     .replace(/\s+/g,"-")
     .toLowerCase();
 }
+const DOMINIO_SITIO="https://gruppende.de";
+function _normSlug(s){ return (s||"").toLowerCase().replace(/-+/g,"-").replace(/^-|-$/g,""); }
+function slugVisible(nombre){
+  // Igual que generarSlug pero conservando mayúsculas: "SexChat-Germany"
+  return generarSlug(nombre).length ? nombre
+    .normalize("NFKD").replace(/[\u0300-\u036f]/g,"").replace(/\p{Extended_Pictographic}/gu,"")
+    .replace(/\uFE0F/g,"").replace(/[\u{1F1E6}-\u{1F1FF}]/gu,"").replace(/[^a-zA-Z0-9\s-]/g,"")
+    .trim().replace(/\s+/g,"-").replace(/-+/g,"-").replace(/^-|-$/g,"") : "Gruppe";
+}
+function codigoGrupo(nombre){
+  // Código fijo de 5 cifras derivado del nombre (el mismo grupo siempre tiene el mismo código)
+  let hsh=7; for(const ch of nombre) hsh=(Math.imul(hsh,31)+ch.codePointAt(0))>>>0;
+  return String(10000+(hsh%90000));
+}
+function urlGrupo(nombre){
+  return `${DOMINIO_SITIO}/group/join/${slugVisible(nombre)}-${codigoGrupo(nombre)}`;
+}
 function grupoPorSlug(slug){
   if(typeof grupos==="undefined"||!grupos.length) return null;
-  return grupos.find(g=>generarSlug(g.nombre)===slug)||null;
+  return grupos.find(g=>_normSlug(generarSlug(g.nombre))===_normSlug(slug))||null;
+}
+function grupoPorEnlace(token){
+  // token = "SexChat-Germany-55599" (nuevo) o "sexchat-germany" (enlace antiguo ?grupo=)
+  if(typeof grupos==="undefined"||!grupos.length) return null;
+  const m=(token||"").match(/^(.*)-(\d{5})$/);
+  if(m){
+    const porCodigo=grupos.filter(g=>codigoGrupo(g.nombre)===m[2]);
+    return porCodigo.find(g=>_normSlug(generarSlug(g.nombre))===_normSlug(m[1]))
+        || grupoPorSlug(m[1]) || (porCodigo.length===1?porCodigo[0]:null);
+  }
+  return grupoPorSlug(token);
 }
 function paginaDeGrupo(nombre){
   if(typeof grupos==="undefined"||!grupos.length) return null;
@@ -3591,8 +3622,7 @@ function paginaDeGrupo(nombre){
 }
 
 async function compartirGrupo(btn,nombre,plataforma,descripcion,img){
-  const DOMINIO="https://gruppende.de/";
-  const url=`${DOMINIO}?grupo=${generarSlug(nombre)}`;
+  const url=urlGrupo(nombre);
   const texto=`📢 ${nombre}${descripcion?`\n${descripcion}`:""}\n\n🔗 ${url}`;
 
   if(navigator.share){
@@ -5713,8 +5743,7 @@ function adminAprobarSolicitud(id){
     agregarMensajeChat(s.usuarioCorreo, msgAdmin);
 
     // Enviar automáticamente el enlace de compartir de su grupo (enlace propio del sitio, no el de WhatsApp/Telegram)
-    const DOMINIO_COMPARTIR="https://gruppende.de/";
-    const urlCompartir=`${DOMINIO_COMPARTIR}?grupo=${generarSlug(s.nombre)}`;
+    const urlCompartir=urlGrupo(s.nombre);
     const msgEnlace={de:"admin",texto:`🔗 Hier ist dein Teilen-Link, um deine Gruppe zu bewerben:\n${urlCompartir}`,hora:horaActual()};
     agregarMensajeChat(s.usuarioCorreo, msgEnlace);
     actualizarBadgeChat(s.usuarioCorreo);
