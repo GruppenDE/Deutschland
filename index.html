@@ -627,6 +627,7 @@ font-size:11.5px;font-weight:700;transition:border-color .18s,background .18s,co
      <label>Passwort</label>
      <input type="password" id="loginPass" placeholder="••••••••">
     </div>
+    <p style="text-align:right;margin:-4px 0 6px;font-size:12.5px"><a onclick="olvidePass()" style="cursor:pointer;color:var(--verde);font-weight:600">Passwort vergessen?</a></p>
     <p class="error-campo" id="errorLogin"></p>
     <button class="btn-principal" onclick="iniciarSesion()">Anmelden</button>
     <div class="divisor">oder</div>
@@ -2748,6 +2749,14 @@ Mit Google fortfahren
   var _auth = window._auth;
   window._googleProvider = new firebase.auth.GoogleAuthProvider();
   var _googleProvider = window._googleProvider;
+  // Promesa que se resuelve cuando Firebase Auth ya restauró (o descartó) la sesión
+  window._authListo = new Promise(function(resolve){
+    var _primera=true;
+    _auth.onAuthStateChanged(function(u){
+      try{ if(typeof _sincronizarSesionConAuth==="function") _sincronizarSesionConAuth(u); }catch(e){}
+      if(_primera){ _primera=false; resolve(); }
+    });
+  });
 
   /* ===== FIREBASE CLOUD MESSAGING (FCM) ===== */
   let _messaging = null;
@@ -3743,6 +3752,11 @@ async function aplicarPerfilDesdeURL(){
 }
 
 function alternarFavorito(btn,nombre){
+  if(!obtenerSesion()){
+    mostrarToast("Bitte melde dich an, um abzustimmen","⚠️");
+    abrirAuth("login");
+    return;
+  }
   if(!puedeVotar(nombre)){
     const resta=tiempoRestante(nombre);
     mostrarToast(`Du hast bereits heute für „${nombre}" gestimmt · Wieder in ${resta}`,"⏳");
@@ -3876,15 +3890,23 @@ if(localStorage.getItem("grupohub_modo")==="oscuro"){
 }
 
 /* =========================================================
-   AUTENTICACIÓN + ADMINISTRADOR
-   El correo cristhianzh1994@gmail.com con la contraseña
-   2772274032 tiene acceso completo de administrador.
+   AUTENTICACIÓN (Firebase Auth) + ADMINISTRADOR
    ========================================================= */
 const ADMIN_CORREO="cristhianzh1994@gmail.com";
-const ADMIN_PASS="2772274032";
+const _DOMINIOS_EMAIL_PERMITIDOS=[
+  "gmail.com",
+  "hotmail.com","hotmail.de","hotmail.es","hotmail.co.uk","hotmail.fr",
+  "outlook.com","outlook.de","outlook.es","outlook.fr","outlook.co.uk",
+  "web.de",
+  "gmx.de","gmx.net","gmx.at","gmx.ch"
+];
 
+// El admin se reconoce por Firebase Auth (correo verificado), NO por una contraseña en el código.
+// Las reglas de Firestore comprueban lo mismo en el servidor.
 function esAdmin(user){
-  return user&&user.correo===ADMIN_CORREO&&user.esAdmin===true;
+  if(!user||user.correo!==ADMIN_CORREO||user.esAdmin!==true) return false;
+  const fu=window._auth&&window._auth.currentUser;
+  return !!(fu&&fu.emailVerified===true&&(fu.email||"").toLowerCase()===ADMIN_CORREO);
 }
 
 async function obtenerUsuarioFirestore(correo){
@@ -3935,60 +3957,132 @@ async function registrar(){
   const err=document.getElementById("errorRegistro");
   if(!nombre||!correo||!pass){err.textContent="Bitte alle Felder ausfüllen.";return}
   if(pass.length<6){err.textContent="Das Passwort muss mindestens 6 Zeichen haben.";return}
-  if(correo===ADMIN_CORREO){err.textContent="Diese E-Mail-Adresse ist reserviert.";return}
+  if(correo===ADMIN_CORREO){err.textContent="Diese E-Mail-Adresse ist reserviert. Melde dich mit Google an oder tippe beim Login auf „Passwort vergessen?“.";return}
+  if(/[#$\[\]\/]/.test(correo)){err.textContent="Ungültige E-Mail-Adresse.";return}
 
   // Solo permitir dominios de correo autorizados (lista blanca)
-  const _dominiosPermitidos=[
-    "gmail.com",
-    "hotmail.com","hotmail.de","hotmail.es","hotmail.co.uk","hotmail.fr",
-    "outlook.com","outlook.de","outlook.es","outlook.fr","outlook.co.uk",
-    "web.de",
-    "gmx.de","gmx.net","gmx.at","gmx.ch"
-  ];
   const dominioCorreo=correo.split("@")[1]||"";
-  if(!_dominiosPermitidos.includes(dominioCorreo)){
+  if(!_DOMINIOS_EMAIL_PERMITIDOS.includes(dominioCorreo)){
     err.textContent="⚠️ Nur folgende E-Mail-Anbieter sind erlaubt: Gmail, Hotmail, Outlook, web.de, GMX.";
     return;
   }
 
+  try{
+    const cred=await _auth.createUserWithEmailAndPassword(correo,pass);
+    try{ await cred.user.updateProfile({displayName:nombre}); }catch(e){}
+    await cred.user.sendEmailVerification();
+    await _auth.signOut();
+    err.textContent="";
+    document.getElementById("loginCorreo").value=correo;
+    document.getElementById("loginPass").value="";
+    cambiarTab("login");
+    document.getElementById("errorLogin").textContent="📧 Wir haben dir eine Bestätigungs-E-Mail geschickt. Bestätige sie (auch im Spam-Ordner prüfen) und melde dich danach hier an.";
+  }catch(e){
+    console.warn("registrar:",e);
+    if(e.code==="auth/email-already-in-use") err.textContent="Ein Konto mit dieser E-Mail-Adresse existiert bereits. Melde dich an oder tippe dort auf „Passwort vergessen?“.";
+    else if(e.code==="auth/weak-password") err.textContent="Das Passwort ist zu schwach (mindestens 6 Zeichen).";
+    else if(e.code==="auth/invalid-email") err.textContent="Ungültige E-Mail-Adresse.";
+    else if(e.code==="auth/operation-not-allowed") err.textContent="Die E-Mail/Passwort-Anmeldung ist in Firebase noch nicht aktiviert.";
+    else err.textContent="Registrierung fehlgeschlagen: "+(e.message||e.code);
+  }
+}
+
+// Completa el inicio de sesión una vez que Firebase Auth confirmó al usuario (correo verificado)
+async function _completarLogin(u,metodo){
+  const correo=(u.email||"").toLowerCase();
+  const esAdm=correo===ADMIN_CORREO&&u.emailVerified===true;
   const existente=await obtenerUsuarioFirestore(correo);
-  if(existente){err.textContent="Ein Konto mit dieser E-Mail-Adresse existiert bereits.";return}
-  const userData={nombre,correo,pass,creadoEn:new Date().toISOString()};
-  await guardarUsuarioFirestore(userData);
-  _usuariosCache.push(userData);
-  guardarSesion({nombre,correo,metodo:"correo"});
-  err.textContent="";
+  const nombre=(metodo==="google"?u.displayName:null)||(existente&&existente.nombre)||u.displayName||correo.split("@")[0];
+  const datos={nombre,correo};
+  if(!existente){ datos.metodo=metodo; datos.creadoEn=new Date().toISOString(); }
+  // Limpieza: borra la contraseña en texto plano de cuentas antiguas
+  if(existente&&existente.pass!==undefined) datos.pass=firebase.firestore.FieldValue.delete();
+  await guardarUsuarioFirestore(datos);
+  const ses={nombre,correo,metodo};
+  if(esAdm) ses.esAdmin=true;
+  guardarSesion(ses);
   cerrarAuth();
-  mostrarToast(`Willkommen, ${nombre}!`,"🎉");
+  mostrarToast(esAdm?"Willkommen, Administrator! 👑":`Willkommen, ${nombre}!`,esAdm?"🛠️":"👋");
+  if(esAdm) await cargarDatosAdmin();
+  else await cargarDatosUsuario(correo);
   pintarSesion();
+  filtrar();
+  iniciarListenersChat();
 }
 
 async function iniciarSesion(){
   const correo=document.getElementById("loginCorreo").value.trim().toLowerCase();
   const pass=document.getElementById("loginPass").value;
   const err=document.getElementById("errorLogin");
-
-  if(correo===ADMIN_CORREO && pass===ADMIN_PASS){
-    guardarSesion({nombre:"Cristhian (Admin)",correo:ADMIN_CORREO,metodo:"correo",esAdmin:true});
-    err.textContent="";
-    cerrarAuth();
-    mostrarToast("Willkommen, Administrator! 👑","🛠️");
-    await cargarDatosAdmin();
-    pintarSesion();
-    filtrar();
-    iniciarListenersChat();
+  if(!correo||!pass){err.textContent="Bitte alle Felder ausfüllen.";return}
+  let cred;
+  try{
+    cred=await _auth.signInWithEmailAndPassword(correo,pass);
+  }catch(e){
+    console.warn("iniciarSesion:",e);
+    if(e.code==="auth/too-many-requests") err.textContent="Zu viele Versuche. Bitte warte kurz oder setze dein Passwort zurück.";
+    else err.textContent="E-Mail-Adresse oder Passwort falsch. Hattest du schon vor dem Update ein Konto? Tippe auf „Passwort vergessen?“ und lege ein neues Passwort fest.";
     return;
   }
-
-  const usuario=await obtenerUsuarioFirestore(correo);
-  if(!usuario||usuario.pass!==pass){err.textContent="E-Mail-Adresse oder Passwort falsch.";return}
-  guardarSesion({nombre:usuario.nombre,correo:usuario.correo,metodo:"correo"});
+  if(!cred.user.emailVerified){
+    try{ await cred.user.sendEmailVerification(); }catch(e){}
+    await _auth.signOut();
+    err.textContent="Bitte bestätige zuerst deine E-Mail-Adresse. Wir haben dir den Link soeben erneut geschickt (auch im Spam-Ordner prüfen).";
+    return;
+  }
   err.textContent="";
-  cerrarAuth();
-  mostrarToast(`Hallo wieder, ${usuario.nombre}`,"👋");
-  await cargarDatosUsuario(correo);
-  pintarSesion();
-  iniciarListenersChat();
+  await _completarLogin(cred.user,"correo");
+}
+
+// "Passwort vergessen?" — también sirve para cuentas antiguas (sin cuenta en Firebase Auth todavía)
+async function olvidePass(){
+  const err=document.getElementById("errorLogin");
+  const correo=document.getElementById("loginCorreo").value.trim().toLowerCase();
+  if(!correo||!correo.includes("@")){err.textContent="Gib oben zuerst deine E-Mail-Adresse ein.";return}
+  const dominio=correo.split("@")[1]||"";
+  if(correo!==ADMIN_CORREO&&!_DOMINIOS_EMAIL_PERMITIDOS.includes(dominio)){
+    err.textContent="Bitte nutze die E-Mail-Adresse, mit der du dich registriert hast.";return;
+  }
+  try{
+    try{
+      // Si la cuenta antigua aún no existe en Firebase Auth, se crea vacía (sin sesión) y se envía el enlace.
+      const rnd=Array.from(crypto.getRandomValues(new Uint8Array(18))).map(b=>b.toString(16).padStart(2,"0")).join("")+"Aa1!";
+      await _auth.createUserWithEmailAndPassword(correo,rnd);
+      await _auth.signOut();
+    }catch(e){
+      if(e.code!=="auth/email-already-in-use") throw e;
+    }
+    await _auth.sendPasswordResetEmail(correo);
+    err.textContent="";
+    mostrarToast("📧 Wir haben dir einen Link zum Festlegen deines Passworts geschickt (auch Spam prüfen).","📧");
+  }catch(e){
+    console.warn("olvidePass:",e);
+    if(e.code==="auth/invalid-email") err.textContent="Ungültige E-Mail-Adresse.";
+    else if(e.code==="auth/too-many-requests") err.textContent="Zu viele Versuche. Bitte versuche es später erneut.";
+    else err.textContent="Das hat nicht geklappt: "+(e.message||e.code);
+  }
+}
+
+// Mantiene la sesión local alineada con Firebase Auth (sin usuario verificado → sin sesión)
+function _sincronizarSesionConAuth(u){
+  try{
+    const ses=obtenerSesion();
+    if(!u||!u.emailVerified){
+      if(ses){ localStorage.removeItem("grupohub_sesion"); pintarSesion(); }
+      return;
+    }
+    const correo=(u.email||"").toLowerCase();
+    const esAdm=correo===ADMIN_CORREO;
+    if(ses&&ses.correo===correo){
+      if(esAdm&&!ses.esAdmin){ ses.esAdmin=true; localStorage.setItem("grupohub_sesion",JSON.stringify(ses)); pintarSesion(); }
+      else if(!esAdm&&ses.esAdmin){ delete ses.esAdmin; localStorage.setItem("grupohub_sesion",JSON.stringify(ses)); pintarSesion(); }
+      return;
+    }
+    const prov=(u.providerData&&u.providerData[0]&&u.providerData[0].providerId)||"";
+    const nueva={nombre:u.displayName||correo.split("@")[0],correo,metodo:prov==="google.com"?"google":"correo"};
+    if(esAdm) nueva.esAdmin=true;
+    guardarSesion(nueva);
+  }catch(e){ console.warn("_sincronizarSesionConAuth:",e); }
 }
 
 async function googleSignIn(){
@@ -4027,19 +4121,7 @@ async function googleSignIn(){
 }
 
 async function _procesarUsuarioGoogle(gUser){
-  const nombre=gUser.displayName||"Google-Nutzer";
-  const correo=(gUser.email||"usuario@gmail.com").toLowerCase();
-  // Guardar/actualizar usuario en Firestore (merge:true conserva bio/foto/etc. en logins posteriores)
-  const existente=await obtenerUsuarioFirestore(correo);
-  const datosGoogle={nombre,correo,metodo:"google"};
-  if(!existente) datosGoogle.creadoEn=new Date().toISOString();
-  await guardarUsuarioFirestore(datosGoogle);
-  guardarSesion({nombre,correo,metodo:"google"});
-  cerrarAuth();
-  mostrarToast(`Willkommen, ${nombre}! 🎉`,"🔵");
-  await cargarDatosUsuario(correo);
-  pintarSesion();
-  iniciarListenersChat();
+  await _completarLogin(gUser,"google");
 }
 
 // Procesa el resultado cuando se usó signInWithRedirect (respaldo si el popup fue bloqueado)
@@ -4060,6 +4142,7 @@ async function _procesarRedirectGoogle(){
 
 function cerrarSesion(){
   desconectarListenersChat();
+  try{ window._auth&&window._auth.signOut(); }catch(e){}
   localStorage.removeItem("grupohub_sesion");
   pintarSesion();
   mostrarToast("Abgemeldet","👋");
@@ -4779,7 +4862,14 @@ async function cargarDatosAdmin(){
   }catch(e){console.warn("FB cargarSolicitudes:",e);}
   try{
     const snap=await _db.collection("usuarios").get();
-    _usuariosCache=snap.docs.map(d=>d.data());
+    _usuariosCache=snap.docs.map(d=>{
+      const x=d.data();
+      if(x.pass!==undefined){ // borra contraseñas antiguas en texto plano
+        d.ref.update({pass:firebase.firestore.FieldValue.delete()}).catch(()=>{});
+        delete x.pass;
+      }
+      return x;
+    });
   }catch(e){console.warn("FB cargarUsuarios:",e);}
   try{
     const snap=await _db.collection("chats").get();
@@ -4822,6 +4912,10 @@ async function initFirebase(){
   // 3. Cargar Firebase en paralelo (Promise.all) — no bloquea la UI
   try{
     // Fix: verificar que _db este disponible (window._db como respaldo)
+    try{
+      await Promise.race([window._authListo, new Promise(function(r){ setTimeout(r,4000); })]);
+      _sincronizarSesionConAuth(window._auth&&window._auth.currentUser);
+    }catch(e){ console.warn("authListo:",e); }
     var db = (typeof _db !== "undefined" && _db) ? _db : window._db;
     if(!db){ console.error("_db no disponible — revisa la configuracion de Firebase"); _cargandoGrupos=false; try{filtrar();}catch(fe){} return; }
     const user=obtenerSesion();
@@ -5288,9 +5382,9 @@ function notificarAdminNuevoMensaje(correo,m){
 function attachUserChatListener(correo){
   if(_listenerChatUsuario) return;
   const key=correoAKey(correo);
-  _listenerChatUsuario=_db.collection("chats").doc(key).onSnapshot(doc=>{
-    if(!doc.exists) return;
-    const mensajes=doc.data().mensajes||[];
+  _listenerChatUsuario=_db.collection("chats").where("correo","==",correo).onSnapshot(qs=>{
+    if(qs.empty) return;
+    const mensajes=qs.docs[0].data().mensajes||[];
     const anteriores=_ultimoConteoMsj[correo]||0;
     _chatsCache[correo]=mensajes;
     if(mensajes.length>anteriores){
