@@ -3268,6 +3268,15 @@ function publicarGrupo(){
 }
 
 function reiniciar(){
+  // Salir de un enlace compartido (/group/join/... o ?grupo=...): volver a la URL de inicio
+  try{
+    const b=document.getElementById("bannerGrupoCompartido");
+    if(b) b.style.display="none";
+    document.querySelectorAll(".card-resaltada").forEach(c=>c.classList.remove("card-resaltada"));
+    if(/^\/group\/join\//i.test(location.pathname)||/[?&](grupo|usuario)=/.test(location.search)){
+      history.pushState({},"","/");
+    }
+  }catch(e){}
   buscar.value="";
   categoriaActiva="Todos";
   plataformaActiva="Todos";
