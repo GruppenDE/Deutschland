@@ -1,0 +1,58 @@
+name: Regenerar SEO (sitemap y páginas)
+
+on:
+  # Cada 6 horas (hora UTC)
+  schedule:
+    - cron: "0 */6 * * *"
+  # Botón manual: pestaña Actions → "Regenerar SEO" → Run workflow
+  workflow_dispatch:
+  # También cuando cambias el script o la plantilla
+  push:
+    branches: [main]
+    paths:
+      - "generar-seo.js"
+      - "index.html"
+
+permissions:
+  contents: write
+
+concurrency:
+  group: regenerar-seo
+  cancel-in-progress: false
+
+jobs:
+  generar:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - name: Descargar repositorio
+        uses: actions/checkout@v4
+
+      - name: Instalar Node 20
+        uses: actions/setup-node@v4
+        with:
+          node-version: 20
+
+      - name: Generar sitemap, robots y páginas
+        run: node generar-seo.js
+
+      - name: Commit solo si hay cambios reales
+        run: |
+          git config user.name  "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add -A
+
+          # El script cambia <lastmod> del sitemap cada día. Si es lo ÚNICO que
+          # cambió, no hacemos commit para no ensuciar el historial.
+          CAMBIOS=$(git diff --cached --name-only | grep -v '^sitemap.xml$' || true)
+          if [ -z "$CAMBIOS" ]; then
+            echo "Sin cambios reales (solo fecha del sitemap). No se hace commit."
+            git reset --hard
+            exit 0
+          fi
+
+          echo "Archivos cambiados:"
+          echo "$CAMBIOS"
+          git commit -m "chore(seo): regenerar sitemap y páginas [skip ci]"
+          git pull --rebase origin "${GITHUB_REF_NAME}"
+          git push origin "HEAD:${GITHUB_REF_NAME}"
