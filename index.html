@@ -5,7 +5,7 @@
  <meta charset="UTF-8">
  <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
  <title>GruppenDE</title>
- <script>if(/^\/(group\/join\/|groups(\/|$))/i.test(location.pathname)){document.write('<base href="/">');}</script>
+ <script>if(/^\/(group\/join\/|groups(\/|$)|user\/)/i.test(location.pathname)){document.write('<base href="/">');}</script>
  <!-- ═══ PWA — Manifest & Meta Tags ═══ -->
  <link rel="manifest" href="manifest.json?v=2">
  <meta name="theme-color" content="#1FAF55">
@@ -3353,7 +3353,7 @@ function reiniciar(){
   // Si el usuario está en un perfil (público o "Meine Gruppen"), cerrarlo y volver al inicio
   try{
     const pp=document.getElementById("panelPerfilUsuario");
-    if(pp&&pp.classList.contains("abierto")) cerrarPerfilUsuario();
+    if(pp&&pp.classList.contains("abierto")) cerrarPerfilUsuario(true);
     const pm=document.getElementById("panelMisGrupos");
     if(pm&&pm.classList.contains("abierto")) cerrarMisGrupos();
   }catch(e){ console.warn("reiniciar/cerrar perfil:",e); }
@@ -3362,7 +3362,7 @@ function reiniciar(){
     const b=document.getElementById("bannerGrupoCompartido");
     if(b) b.style.display="none";
     document.querySelectorAll(".card-resaltada").forEach(c=>c.classList.remove("card-resaltada"));
-    if(/^\/group\/join\//i.test(location.pathname)||/^\/groups(\/|$)/i.test(location.pathname)||/[?&](grupo|usuario)=/.test(location.search)){
+    if(/^\/group\/join\//i.test(location.pathname)||/^\/groups(\/|$)/i.test(location.pathname)||/^\/user\//i.test(location.pathname)||/[?&](grupo|usuario)=/.test(location.search)){
       history.pushState({},"","/");
     }
     actualizarTituloCategoria("Todos");
@@ -3765,8 +3765,8 @@ async function compartirGrupo(btn,nombre,plataforma,descripcion,img){
 
 async function compartirPerfilUsuario(btn,correo,nombre,foto){
   const DOMINIO="https://gruppende.de/";
-  const slug=generarSlug(nombre||"");
-  const url=slug?`${DOMINIO}?usuario=${slug}`:`${DOMINIO}?usuario=${encodeURIComponent(correo)}`;
+  const slug=slugUsuario(nombre||"");
+  const url=urlUsuario(nombre,correo);
   const titulo=nombre?`Profil von ${nombre}`:undefined;
 
   if(navigator.share){
@@ -3809,22 +3809,56 @@ async function compartirPerfilUsuario(btn,correo,nombre,foto){
   });
 }
 
+/* ===== URL propia de cada perfil: https://gruppende.de/user/Lorenasmitt ===== */
+// Forma compacta para comparar: sin mayúsculas, acentos, espacios ni guiones ("Lorena Smitt" → "lorenasmitt")
+function slugCompacto(txt){ return generarSlug(txt||"").replace(/-/g,""); }
+// Slug visible en la URL: compacto con la primera letra en mayúscula ("Lorenasmitt")
+function slugUsuario(nombre){
+  const c=slugCompacto(nombre);
+  return c?c.charAt(0).toUpperCase()+c.slice(1):"";
+}
+function urlUsuario(nombre,correo){
+  const sl=slugUsuario(nombre);
+  return sl?`${DOMINIO_SITIO}/user/${sl}`:`${DOMINIO_SITIO}/?usuario=${encodeURIComponent(correo||"")}`;
+}
+function slugUsuarioDesdeURL(){
+  const m=location.pathname.match(/^\/user\/([^/?#]+)\/?$/i);
+  if(!m) return null;
+  try{ return decodeURIComponent(m[1]); }catch(e){ return m[1]; }
+}
+// Pone /user/<slug> en la barra de direcciones al abrir un perfil
+function actualizarURLPerfil(nombre){
+  try{
+    const sl=slugUsuario(nombre);
+    if(!sl) return;
+    const destino="/user/"+sl;
+    if(location.pathname!==destino){
+      // Ya estamos en un /user/...: solo corregir la URL; si no, añadir una entrada nueva al historial
+      history[/^\/user\//i.test(location.pathname)?"replaceState":"pushState"]({perfil:sl},"",destino);
+    }
+    document.title=`${nombre} – GruppenDE`;
+    let c=document.querySelector('link[rel="canonical"]');
+    if(!c){ c=document.createElement("link"); c.rel="canonical"; document.head.appendChild(c); }
+    c.href=DOMINIO_SITIO+destino;
+  }catch(e){}
+}
+
 /* Busca el correo de un usuario a partir del "slug" de su nombre visible en la URL.
    1) Primero entre los grupos ya cargados (rápido, sin red).
    2) Si no aparece ahí, consulta la colección de usuarios en Firestore. */
 async function correoPorSlugUsuario(slug){
   if(!slug) return null;
   if(typeof grupos!=="undefined"&&grupos.length){
-    const g=grupos.find(g=>g.creadorNombre&&generarSlug(g.creadorNombre)===slug);
+    const g=grupos.find(g=>g.creadorNombre&&slugCompacto(g.creadorNombre)===slugCompacto(slug));
     if(g&&g.creadorCorreo) return g.creadorCorreo;
   }
   const sesion=obtenerSesion();
-  if(sesion&&sesion.nombre&&generarSlug(sesion.nombre)===slug) return sesion.correo;
+  if(sesion&&sesion.nombre&&slugCompacto(sesion.nombre)===slugCompacto(slug)) return sesion.correo;
   try{
     const snap=await _db.collection("usuarios").get();
     for(const doc of snap.docs){
       const datos=doc.data();
-      if(datos.nombre&&generarSlug(datos.nombre)===slug) return datos.correo||null;
+      if(datos.nombre&&slugCompacto(datos.nombre)===slugCompacto(slug)) return datos.correo||null;
     }
   }catch(e){ console.warn("correoPorSlugUsuario:",e); }
   return null;
@@ -3832,7 +3866,7 @@ async function correoPorSlugUsuario(slug){
 
 async function aplicarPerfilDesdeURL(){
   const params=new URLSearchParams(window.location.search);
-  const usuario=params.get("usuario");
+  const usuario=slugUsuarioDesdeURL()||params.get("usuario");
   if(!usuario) return;
   // Compatibilidad con enlaces antiguos que usaban el correo directamente
   const correo=usuario.includes("@")?usuario:await correoPorSlugUsuario(usuario);
@@ -5011,6 +5045,9 @@ function iniciarCategoriaDesdeURL(){
 }
 window.addEventListener("popstate",function(){
   if(/^\/group\/join\//i.test(location.pathname)) return;
+  if(/^\/user\//i.test(location.pathname)){ aplicarPerfilDesdeURL().catch(()=>{}); return; }
+  const ppAbierto=document.getElementById("panelPerfilUsuario");
+  if(ppAbierto&&ppAbierto.classList.contains("abierto")) cerrarPerfilUsuario(true);
   const cat=categoriaDesdeURL()||"Todos";
   if(cat===categoriaActiva) return;
   elegirCategoria(cat,{sinURL:true,sinScroll:true});
@@ -6354,6 +6391,15 @@ function svgPlataformaPerfil(plataforma){
   return `<svg width="14" height="14" viewBox="0 0 24 24" fill="#fff"><path d="M11.944 0A12 12 0 0 0 0 12a12 12 0 0 0 12 12 12 12 0 0 0 12-12A12 12 0 0 0 12 0a12 12 0 0 0-.056 0zm4.962 7.224c.1-.002.321.023.465.14a.506.506 0 0 1 .171.325c.016.093.036.306.02.472-.18 1.898-.962 6.502-1.36 8.627-.168.9-.499 1.201-.82 1.23-.696.065-1.225-.46-1.9-.902-1.056-.693-1.653-1.124-2.678-1.8-1.185-.78-.417-1.21.258-1.91.177-.184 3.247-2.977 3.307-3.23.007-.032.014-.15-.056-.212s-.174-.041-.249-.024c-.106.024-1.793 1.14-5.061 3.345-.48.33-.913.49-1.302.48-.428-.008-1.252-.241-1.865-.44-.752-.245-1.349-.374-1.297-.789.027-.216.325-.437.893-.663 3.498-1.524 5.83-2.529 6.998-3.014 3.332-1.386 4.025-1.627 4.476-1.635z"/></svg>`;
 }
 
+function nombrePerfilSincrono(correo){
+  const c=(correo||"").toLowerCase();
+  const ses=obtenerSesion();
+  if(ses&&(ses.correo||"").toLowerCase()===c&&ses.nombre) return ses.nombre;
+  const g=(typeof grupos!=="undefined"?grupos:[]).find(x=>(x.creadorCorreo||"").toLowerCase()===c&&x.creadorNombre);
+  if(g) return g.creadorNombre;
+  const u=(typeof _usuariosCache!=="undefined"?(_usuariosCache||[]):[]).find(x=>(x.correo||"").toLowerCase()===c&&x.nombre);
+  return u?u.nombre:null;
+}
 function abrirPerfilUsuario(correo){
   if(!correo){ mostrarToast("Kein Profil für diese Gruppe verfügbar","⚠️"); return; }
   const headerCarga=document.getElementById("perfilUsuarioHeader");
@@ -6366,6 +6412,11 @@ function abrirPerfilUsuario(correo){
       </div>`;
   }
   window._perfilCorreoActual=correo;
+  // Cambiar la URL de inmediato con el nombre que ya conocemos (sin esperar a Firestore)
+  try{
+    const nSync=nombrePerfilSincrono(correo);
+    if(nSync) actualizarURLPerfil(nSync);
+  }catch(e){ console.warn("URL perfil:",e); }
   renderPerfilUsuario(correo);
   document.getElementById("grid").style.display="none";
   document.getElementById("paginacion").style.display="none";
@@ -6385,8 +6436,11 @@ function abrirPerfilUsuario(correo){
   panel.classList.add("abierto");
   window.scrollTo({top:0,behavior:"smooth"});
 }
-function cerrarPerfilUsuario(){
+function cerrarPerfilUsuario(sinURL){
   document.getElementById("panelPerfilUsuario").classList.remove("abierto");
+  if(sinURL!==true&&/^\/user\//i.test(location.pathname)){
+    try{ actualizarURLCategoria(categoriaActiva); }catch(e){}
+  }
   document.getElementById("grid").style.display="";
   document.getElementById("paginacion").style.display="";
   document.getElementById("buscar").style.display="";
@@ -6495,6 +6549,8 @@ async function renderPerfilUsuario(correo,pagina){
   _perfilUsuarioCorreoActual=correo;
   const datosUsuario=await obtenerUsuarioFirestore(correo)||{};
   const nombre=datosUsuario.nombre||(gruposUsuario[0]&&gruposUsuario[0].creadorNombre)||"Benutzer";
+  { const _pp=document.getElementById("panelPerfilUsuario");
+    if(_pp&&_pp.classList.contains("abierto")&&(datosUsuario.nombre||(gruposUsuario[0]&&gruposUsuario[0].creadorNombre))) actualizarURLPerfil(nombre); }
   const bio=(datosUsuario.bio||"").trim();
   const foto=datosUsuario.foto||"";
   const banner=datosUsuario.banner||null;
