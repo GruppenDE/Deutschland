@@ -6305,9 +6305,9 @@ function abrirMisGrupos(){
   document.getElementById("resultadoInfo").style.display="none";
   // Mover el panel antes del footer
   const panel=document.getElementById("panelMisGrupos");
-  const footer=document.querySelector("footer");
-  if(footer && panel.nextElementSibling!==footer){
-    footer.parentNode.insertBefore(panel,footer);
+  const seo=document.getElementById("seoContenido")||document.querySelector("footer");
+  if(seo && panel.nextElementSibling!==seo){
+    seo.parentNode.insertBefore(panel,seo);
   }
   panel.classList.add("abierto");
   window.scrollTo({top:0,behavior:"smooth"});
@@ -6532,9 +6532,9 @@ function abrirPerfilUsuario(correo){
   document.querySelector(".plat-wrap").style.display="none";
   document.getElementById("panelMisGrupos")?.classList.remove("abierto");
   const panel=document.getElementById("panelPerfilUsuario");
-  const footer=document.querySelector("footer");
-  if(footer && panel.nextElementSibling!==footer){
-    footer.parentNode.insertBefore(panel,footer);
+  const seo=document.getElementById("seoContenido")||document.querySelector("footer");
+  if(seo && panel.nextElementSibling!==seo){
+    seo.parentNode.insertBefore(panel,seo);
   }
   panel.classList.add("abierto");
   window.scrollTo({top:0,behavior:"smooth"});
