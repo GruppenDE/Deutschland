@@ -188,7 +188,7 @@ function repartir(arr,pf){
 /* ---- plantilla ---- */
 const tpl=fs.readFileSync(TPL,"utf8");
 function tituloCat(c,p){return `${c.nombre} WhatsApp, Telegram & Signal Gruppen ${ANIO}${p>1?` – Seite ${p}`:""} – GruppenDE`;}
-function pagina({title,desc,canon,adult,ld,seo,kw}){
+function pagina({title,desc,canon,adult,ld,seo,kw,resumen}){
   let h=tpl;
   const sub=(re,rep,nombre)=>{ if(!re.test(h)) console.warn("⚠ plantilla: no encontré "+nombre); h=h.replace(re,()=>rep); };
   sub(/<title>[\s\S]*?<\/title>/,`<title>${esc(title)}</title>`,"title");
@@ -204,7 +204,7 @@ function pagina({title,desc,canon,adult,ld,seo,kw}){
     (adult?`\n <meta name="rating" content="adult">\n <meta name="rating" content="RTA-5042-1996-1400-1577-RTA">`:"")+
     (ld?`\n <script type="application/ld+json">${JSON.stringify(ld)}</script>`:"");
   sub(/<meta charset="UTF-8">/,head,"charset");
-  sub(/<section id="seoContenido">[\s\S]*?<\/section>/,`<section id="seoContenido">\n${seo}\n </section>`,"seoContenido");
+  sub(/<section id="seoContenido">[\s\S]*?<\/section>/,`<section id="seoContenido">\n  <details>\n  <summary>${esc(resumen||"Mehr erfahren")}</summary>\n${seo}\n  </details>\n </section>`,"seoContenido");
   return h;
 }
 function escribir(rel,contenido){const f=path.join(OUT,rel);fs.mkdirSync(path.dirname(f),{recursive:true});fs.writeFileSync(f,contenido);}
@@ -233,7 +233,7 @@ const navCats=()=>`  <h3>Alle Kategorien</h3>\n  <p>${CATS.map(c=>`<a href="${ru
       const pag=[p>1?`<a href="${rutaCat(c.slug,p-1)}">‹ Vorherige Seite</a>`:"",p<total?`<a href="${rutaCat(c.slug,p+1)}">Nächste Seite ›</a>`:""].filter(Boolean).join(" · ");
       const seo=`  <h2>${esc(c.nombre)} WhatsApp, Telegram &amp; Signal Gruppen – Seite ${p} von ${total}</h2>\n  <p>${esc(c.intro)}</p>\n${lista}\n${pag?`  <p>${pag}</p>\n`:""}${navCats()}`;
       const ld={"@context":"https://schema.org","@graph":[migas([["GruppenDE","/"],[`${c.nombre} Gruppen`,rutaCat(c.slug,1)],...(p>1?[[`Seite ${p}`,canon]]:[])])]};
-      escribir(`groups/${c.slug}/page-${p}.html`,pagina({title:tituloCat(c,p),desc:c.desc+(p>1?` Seite ${p}.`:""),canon,adult,ld,seo,kw:c.kw.concat(["Gruppenlinks","Gruppen beitreten"]).join(", ")}));
+      escribir(`groups/${c.slug}/page-${p}.html`,pagina({title:tituloCat(c,p),desc:c.desc+(p>1?` Seite ${p}.`:""),canon,adult,ld,seo,resumen:`Mehr über ${c.nombre} Gruppen`,kw:c.kw.concat(["Gruppenlinks","Gruppen beitreten"]).join(", ")}));
       urls.push({loc:canon,mod:hoy}); nCatPag++;
     });
   }
@@ -246,7 +246,7 @@ const navCats=()=>`  <h3>Alle Kategorien</h3>\n  <p>${CATS.map(c=>`<a href="${ru
     const desc=recorta(`${g.plataforma}-Gruppe „${g.nombre}“${c?` in der Kategorie ${c.nombre}`:""} (${PAISES[g.pais]}). ${g.descripcion?g.descripcion.trim().replace(/[.!?…]*$/,". "):""}Jetzt kostenlos über GruppenDE beitreten.`,158);
     const seo=`  <h2>${esc(g.nombre)} – ${g.plataforma}-Gruppe</h2>\n  <p>${g.descripcion?esc(g.descripcion):`${esc(g.nombre)} ist eine ${g.plataforma}-Gruppe aus ${esc(PAISES[g.pais])}.`}</p>\n  <p>Plattform: ${g.plataforma}${c?` · Kategorie: ${esc(c.nombre)}`:""} · Land: ${esc(PAISES[g.pais])}${g.hashtags.length?` · ${g.hashtags.map(esc).join(" ")}`:""}</p>\n  <p>${enlaceCat}</p>\n${navCats()}`;
     const ld={"@context":"https://schema.org","@graph":[migas([["GruppenDE","/"],...(c?[[`${c.nombre} Gruppen`,rutaCat(c.slug,1)]]:[]),[g.nombre,g.ruta]])]};
-    escribir(g.ruta.slice(1)+".html",pagina({title,desc,canon:g.ruta,adult,ld,seo,kw:[g.nombre,`${g.plataforma} Gruppe`,"Gruppenlink",...g.hashtags].join(", ")}));
+    escribir(g.ruta.slice(1)+".html",pagina({title,desc,canon:g.ruta,adult,ld,seo,resumen:"Mehr über diese Gruppe",kw:[g.nombre,`${g.plataforma} Gruppe`,"Gruppenlink",...g.hashtags].join(", ")}));
     urls.push({loc:g.ruta,mod:g.mod});
   }
 
