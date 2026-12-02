@@ -8,7 +8,7 @@ on:
   workflow_dispatch:
   # También cuando cambias el script o la plantilla
   push:
-    branches: [main]
+    branches: [GruppenDE]
     paths:
       - "generar-seo.js"
       - "index.html"
@@ -53,6 +53,6 @@ jobs:
 
           echo "Archivos cambiados:"
           echo "$CAMBIOS"
-          git commit -m "chore(seo): regenerar sitemap y páginas [skip ci]"
+          git commit -m "chore(seo): regenerar sitemap y páginas"
           git pull --rebase origin "${GITHUB_REF_NAME}"
           git push origin "HEAD:${GITHUB_REF_NAME}"
