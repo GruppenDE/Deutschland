@@ -6,6 +6,20 @@
  <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
  <title>GruppenDE</title>
  <script>if(/^\/(group\/join\/|groups(\/|$)|user\/)/i.test(location.pathname)){document.write('<base href="/">');}</script>
+ <script>
+ /* Título/canonical inmediatos para /groups/<categoría>[/page-N] (todas las páginas, también antes del aviso +18) */
+ (function(){
+  try{
+   var m=location.pathname.match(/^\/groups\/([^/?#]+?)(?:\/page-(\d+))?\/?$/i);
+   if(!m) return;
+   var nombres={"allgemein":"Allgemein","adult":"Adult","singles":"Singles","gaming":"Gaming","freundschaft":"Freundschaft","anime-manga":"Anime & Manga","serien-filme":"Serien & Filme","musik":"Musik"};
+   var sl=m[1].toLowerCase(); if(!nombres[sl]) return;
+   var pg=Math.max(1,parseInt(m[2],10)||1);
+   document.title=nombres[sl]+" WhatsApp, Telegram & Signal Gruppen "+new Date().getFullYear()+(pg>1?" – Seite "+pg:"")+" – GruppenDE";
+   var c=document.createElement("link"); c.rel="canonical"; c.href="https://gruppende.de/groups/"+sl+"/page-"+pg; document.head.appendChild(c);
+  }catch(e){}
+ })();
+ </script>
  <!-- ═══ PWA — Manifest & Meta Tags ═══ -->
  <link rel="manifest" href="manifest.json?v=2">
  <meta name="theme-color" content="#1FAF55">
@@ -2855,6 +2869,8 @@ const categoriaSlug={
   "Viajes":"allgemein","+18":"adult","Singles":"singles","Gaming":"gaming",
   "Programación":"freundschaft","Estudio":"anime-manga","Empleo":"serien-filme","Música":"musik"
 };
+// Nombre de la categoría tal como aparece en el título de la pestaña (si difiere del menú)
+const categoriaTituloSEO={"+18":"Adult"};
 const _tituloBase="Gruppen🇩🇪 - WhatsApp & Telegram Gruppen finden";
 function urlCategoria(nombre,pagina){
   if(!categoriaSlug[nombre]) return "/";
@@ -2880,7 +2896,10 @@ function actualizarTituloCategoria(nombre,pagina){
   try{
     const l=categoriaLabel[nombre];
     const pg=Math.max(1,parseInt(pagina,10)||1);
-    document.title=(nombre==="Todos"||!l)?_tituloBase:(pg>1?`${l} Gruppen – Seite ${pg} – GruppenDE`:`${l} Gruppen – GruppenDE`);
+    // Título SEO: "Adult WhatsApp, Telegram & Signal Gruppen 2026 – Seite 3 – GruppenDE"
+    const t=categoriaTituloSEO[nombre]||l;
+    const anio=new Date().getFullYear();
+    document.title=(nombre==="Todos"||!l)?_tituloBase:`${t} WhatsApp, Telegram & Signal Gruppen ${anio}${pg>1?` – Seite ${pg}`:""} – GruppenDE`;
     let c=document.querySelector('link[rel="canonical"]');
     if(!c){ c=document.createElement("link"); c.rel="canonical"; document.head.appendChild(c); }
     c.href="https://gruppende.de"+urlCategoria(nombre,pg);
@@ -5070,6 +5089,7 @@ function iniciarCategoriaDesdeURL(){
   if(!/^\/groups(\/|$)/i.test(location.pathname)) return;
   const cat=categoriaDesdeURL();
   if(!cat){ actualizarURLCategoria("Todos",true); return; } // categoría desconocida → inicio
+  actualizarTituloCategoria(cat,paginaDesdeURL());   // título correcto en cualquier página, incluso con el aviso pendiente
   elegirCategoria(cat,{sinURL:true,sinScroll:true,pagina:paginaDesdeURL()});
 }
 window.addEventListener("popstate",function(){
