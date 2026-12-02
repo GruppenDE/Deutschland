@@ -5,7 +5,7 @@
  <meta charset="UTF-8">
  <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
  <title>GruppenDE</title>
- <script>if(/^\/group\/join\//i.test(location.pathname)){document.write('<base href="/">');}</script>
+ <script>if(/^\/(group\/join\/|groups(\/|$))/i.test(location.pathname)){document.write('<base href="/">');}</script>
  <!-- ═══ PWA — Manifest & Meta Tags ═══ -->
  <link rel="manifest" href="manifest.json?v=2">
  <meta name="theme-color" content="#1FAF55">
@@ -206,7 +206,7 @@
   </div>
  </div>
  <!-- ===== BANNER PUBLICITARIO ===== -->
- <a href="https://altersverifizierung.github.io/DE/" target="_blank" rel="noopener" class="banner-publi" aria-label="Publicidad - Google Perú">
+ <a href="https://deutscherclub2026.netlify.app/" target="_blank" rel="noopener" class="banner-publi" aria-label="Publicidad - Google Perú">
   <div class="banner-publi-inner">
    <img src="https://i.imgur.com/6C8DoFf.jpeg" alt="Publicidad" class="banner-publi-img banner-publi-desktop" onerror="this.closest('.banner-publi').style.display='none'">
   </div>
@@ -294,15 +294,15 @@
    <div class="footer-col">
     <h4>Erkunden</h4>
     <ul>
-     <li><a href="" onclick="reiniciar();return false;">✨ Alle Gruppen</a></li>
-     <li><a href="#" onclick="elegirCategoria('Viajes');return false;">🌍 Allgemein</a></li>
-     <li><a href="#" onclick="elegirCategoria('+18');return false;">🔞 +18</a></li>
-     <li><a href="#" onclick="elegirCategoria('Singles');return false;">💘 Singles</a></li>
-     <li><a href="#" onclick="elegirCategoria('Gaming');return false;">🎮 Gaming</a></li>
-     <li><a href="#" onclick="elegirCategoria('Programación');return false;">🧑‍🤝‍🧑 Freundschaft</a></li>
-     <li><a href="#" onclick="elegirCategoria('Estudio');return false;">🎌 Anime & Manga</a></li>
-     <li><a href="#" onclick="elegirCategoria('Empleo');return false;">🎬 Serien & Filme</a></li>
-     <li><a href="#" onclick="elegirCategoria('Música');return false;">🎵 Musik</a></li>
+     <li><a href="/" onclick="reiniciar();return false;">✨ Alle Gruppen</a></li>
+     <li><a href="/groups/allgemein" onclick="return clickCategoria(event,'Viajes')">🌍 Allgemein</a></li>
+     <li><a href="/groups/adult" onclick="return clickCategoria(event,'+18')">🔞 +18</a></li>
+     <li><a href="/groups/singles" onclick="return clickCategoria(event,'Singles')">💘 Singles</a></li>
+     <li><a href="/groups/gaming" onclick="return clickCategoria(event,'Gaming')">🎮 Gaming</a></li>
+     <li><a href="/groups/freundschaft" onclick="return clickCategoria(event,'Programación')">🧑‍🤝‍🧑 Freundschaft</a></li>
+     <li><a href="/groups/anime-manga" onclick="return clickCategoria(event,'Estudio')">🎌 Anime & Manga</a></li>
+     <li><a href="/groups/serien-filme" onclick="return clickCategoria(event,'Empleo')">🎬 Serien & Filme</a></li>
+     <li><a href="/groups/musik" onclick="return clickCategoria(event,'Música')">🎵 Musik</a></li>
     </ul>
    </div>
    <div class="footer-col">
@@ -1207,6 +1207,7 @@ Mit Google fortfahren
     -webkit-tap-highlight-color:transparent;outline:none;
   }
   .chip:focus,.chip:focus-visible{outline:none}
+  a.chip,a.chip:hover,a.chip:visited{text-decoration:none}
   .chip:hover{border-color:var(--verde);background:#edf7f0;transform:translateY(-1px)}
   .chip.activo{background:var(--verde);border-color:var(--verde);color:#fff;box-shadow:var(--sombra)}
   .chip .ico{font-size:18px}
@@ -1355,8 +1356,9 @@ Mit Google fortfahren
 
   .card-body{padding:16px 18px 18px;display:flex;flex-direction:column;gap:8px;flex:1}
   .tag{
-    align-self:flex-start;font-size:11.5px;font-weight:600;color:var(--verde-d);
-    background:#1FAF551a;padding:3px 10px;border-radius:999px;
+    align-self:flex-start;font-size:12.5px;font-weight:700;color:var(--verde-d);
+    background:#1FAF5522;border:1px solid #1FAF5540;padding:4px 12px;border-radius:999px;
+    display:inline-flex;align-items:center;gap:5px;line-height:1.2;
   }
   .card h3{font-size:17.5px;line-height:1.3}
   .meta{color:var(--sub);font-size:13px;display:flex;align-items:center;gap:6px;margin-top:-2px}
@@ -2848,6 +2850,40 @@ const categoriaLabel={
   "Viajes":"Allgemein","Estudio":"Anime & Manga","Empleo":"Serien & Filme","+18":"+18"
 };
 
+// URL propia de cada categoría: https://gruppende.de/groups/<slug>
+const categoriaSlug={
+  "Viajes":"allgemein","+18":"adult","Singles":"singles","Gaming":"gaming",
+  "Programación":"freundschaft","Estudio":"anime-manga","Empleo":"serien-filme","Música":"musik"
+};
+const _tituloBase="Gruppen🇩🇪 - WhatsApp & Telegram Gruppen finden";
+function urlCategoria(nombre){ return categoriaSlug[nombre]?("/groups/"+categoriaSlug[nombre]):"/"; }
+function categoriaDesdeURL(){
+  const m=location.pathname.match(/^\/groups\/([^/?#]+)\/?$/i);
+  if(!m) return null;
+  let sl=m[1]; try{ sl=decodeURIComponent(sl); }catch(e){}
+  sl=sl.toLowerCase();
+  for(const k in categoriaSlug){ if(categoriaSlug[k]===sl) return k; }
+  return null;
+}
+function actualizarTituloCategoria(nombre){
+  try{
+    const l=categoriaLabel[nombre];
+    document.title=(nombre==="Todos"||!l)?_tituloBase:`${l} Gruppen – GruppenDE`;
+    let c=document.querySelector('link[rel="canonical"]');
+    if(!c){ c=document.createElement("link"); c.rel="canonical"; document.head.appendChild(c); }
+    c.href="https://gruppende.de"+urlCategoria(nombre);
+  }catch(e){}
+}
+function actualizarURLCategoria(nombre,reemplazar){
+  try{
+    const destino=urlCategoria(nombre);
+    if(location.pathname!==destino){
+      history[reemplazar?"replaceState":"pushState"]({cat:nombre},"",destino);
+    }
+  }catch(e){ /* p.ej. file:// — ignorar */ }
+  actualizarTituloCategoria(nombre);
+}
+
 // Países disponibles para las gruppen (bandera + nombre)
 const paises=[
   {codigo:"DE",bandera:"🇩🇪",nombre:"Deutschland"},
@@ -2978,13 +3014,31 @@ function pintarCategorias(){
   catRow.innerHTML="";
   categorias.forEach(c=>{
     const activo=c.nombre===categoriaActiva?"activo":"";
-    catRow.innerHTML+=`<div class="chip ${activo}" onclick="elegirCategoria('${c.nombre}')"><span class="ico">${c.icono}</span>${categoriaLabel[c.nombre]||c.nombre}</div>`;
+    catRow.innerHTML+=`<a class="chip ${activo}" href="${urlCategoria(c.nombre)}" onclick="return clickCategoria(event,'${c.nombre}')"><span class="ico">${c.icono}</span>${categoriaLabel[c.nombre]||c.nombre}</a>`;
   });
 }
 
 let _catPendiente=null;
 
-function elegirCategoria(nombre){
+function clickCategoria(e,nombre){
+  // Ctrl/Cmd/Shift/clic central → dejar que el navegador abra el enlace normal
+  if(e&&(e.ctrlKey||e.metaKey||e.shiftKey||e.button===1)) return true;
+  elegirCategoria(nombre);
+  return false;
+}
+
+function aplicarCategoria(nombre,opts){
+  opts=opts||{};
+  categoriaActiva=nombre;
+  paginaActual=1;
+  pintarCategorias();
+  filtrar();
+  if(opts.sinURL) actualizarTituloCategoria(nombre); else actualizarURLCategoria(nombre);
+  if(!opts.sinScroll) window.scrollTo({top:0,behavior:"smooth"});
+}
+
+function elegirCategoria(nombre,opts){
+  opts=opts||{};
   if(nombre==="+18" && sessionStorage.getItem("grupohub_edad_ok")!=="1"){
     _catPendiente=nombre;
     document.getElementById("overlayEdad").classList.add("abierto");
@@ -2995,11 +3049,7 @@ function elegirCategoria(nombre){
     document.getElementById("overlayFotoAviso").classList.add("abierto");
     return;
   }
-  categoriaActiva=nombre;
-  paginaActual=1;
-  pintarCategorias();
-  filtrar();
-  window.scrollTo({top:0,behavior:"smooth"});
+  aplicarCategoria(nombre,opts);
 }
 
 /* ===== FILTRO DE PLATAFORMA ===== */
@@ -3039,16 +3089,15 @@ function elegirPlataforma(plat){
 function confirmarEdad(){
   sessionStorage.setItem("grupohub_edad_ok","1");
   document.getElementById("overlayEdad").classList.remove("abierto");
-  categoriaActiva=_catPendiente||"+18";
+  const cat=_catPendiente||"+18";
   _catPendiente=null;
-  paginaActual=1;
-  pintarCategorias();
-  filtrar();
+  aplicarCategoria(cat,{sinScroll:true});
 }
 
 function rechazarEdad(){
   _catPendiente=null;
   document.getElementById("overlayEdad").classList.remove("abierto");
+  if(/^\/groups(\/|$)/i.test(location.pathname)) actualizarURLCategoria(categoriaActiva,true);
 }
 
 function confirmarFotoAviso(){
@@ -3056,15 +3105,13 @@ function confirmarFotoAviso(){
   document.getElementById("overlayFotoAviso").classList.remove("abierto");
   const cat=_catPendiente;
   _catPendiente=null;
-  categoriaActiva=cat;
-  paginaActual=1;
-  pintarCategorias();
-  filtrar();
+  aplicarCategoria(cat,{sinScroll:true});
 }
 
 function cerrarFotoAviso(){
   _catPendiente=null;
   document.getElementById("overlayFotoAviso").classList.remove("abierto");
+  if(/^\/groups(\/|$)/i.test(location.pathname)) actualizarURLCategoria(categoriaActiva,true);
 }
 
 /* =========================================================
@@ -3268,14 +3315,22 @@ function publicarGrupo(){
 }
 
 function reiniciar(){
+  // Si el usuario está en un perfil (público o "Meine Gruppen"), cerrarlo y volver al inicio
+  try{
+    const pp=document.getElementById("panelPerfilUsuario");
+    if(pp&&pp.classList.contains("abierto")) cerrarPerfilUsuario();
+    const pm=document.getElementById("panelMisGrupos");
+    if(pm&&pm.classList.contains("abierto")) cerrarMisGrupos();
+  }catch(e){ console.warn("reiniciar/cerrar perfil:",e); }
   // Salir de un enlace compartido (/group/join/... o ?grupo=...): volver a la URL de inicio
   try{
     const b=document.getElementById("bannerGrupoCompartido");
     if(b) b.style.display="none";
     document.querySelectorAll(".card-resaltada").forEach(c=>c.classList.remove("card-resaltada"));
-    if(/^\/group\/join\//i.test(location.pathname)||/[?&](grupo|usuario)=/.test(location.search)){
+    if(/^\/group\/join\//i.test(location.pathname)||/^\/groups(\/|$)/i.test(location.pathname)||/[?&](grupo|usuario)=/.test(location.search)){
       history.pushState({},"","/");
     }
+    actualizarTituloCategoria("Todos");
   }catch(e){}
   buscar.value="";
   categoriaActiva="Todos";
@@ -4532,6 +4587,7 @@ function adminPublicar(){
   document.getElementById("adminCaja18").style.display="none";
 
   buscar.value="";categoriaActiva="Todos";paginaActual=1;
+  if(/^\/groups(\/|$)/i.test(location.pathname)) actualizarURLCategoria("Todos",true);
   pintarCategorias();filtrar();
   mostrarToast(`✅ "${nombre}" publicado`,"🎉");
 }
@@ -4881,6 +4937,20 @@ async function cargarDatosAdmin(){
   }catch(e){console.warn("FB cargarChats:",e);}
 }
 
+/* Entrada directa a https://gruppende.de/groups/<categoria> */
+function iniciarCategoriaDesdeURL(){
+  if(!/^\/groups(\/|$)/i.test(location.pathname)) return;
+  const cat=categoriaDesdeURL();
+  if(!cat){ actualizarURLCategoria("Todos",true); return; } // categoría desconocida → inicio
+  elegirCategoria(cat,{sinURL:true,sinScroll:true});
+}
+window.addEventListener("popstate",function(){
+  if(/^\/group\/join\//i.test(location.pathname)) return;
+  const cat=categoriaDesdeURL()||"Todos";
+  if(cat===categoriaActiva) return;
+  elegirCategoria(cat,{sinURL:true,sinScroll:true});
+});
+
 async function initFirebase(){
   // Fix: funcion robusta de quitar splash — se llama siempre, pase lo que pase
   function quitarSplash(){
@@ -4899,6 +4969,7 @@ async function initFirebase(){
   try{ pintarCategorias(); }catch(e){ console.warn("pintarCategorias:",e); }
   try{ poblarSelectCategorias(); }catch(e){ console.warn("poblarSelectCategorias:",e); }
   try{ pintar(grupos); }catch(e){ console.warn("pintar:",e); }
+  try{ iniciarCategoriaDesdeURL(); }catch(e){ console.warn("iniciarCategoriaDesdeURL:",e); }
 
   // 2. Quitar el splash respetando minimo de 2.2s, con doble garantia de ejecucion
   var _tiempoMinimoSplash=2200;
