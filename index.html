@@ -3764,49 +3764,44 @@ async function compartirGrupo(btn,nombre,plataforma,descripcion,img){
 }
 
 async function compartirPerfilUsuario(btn,correo,nombre,foto){
-  const DOMINIO="https://gruppende.de/";
+  // Enlace propio del perfil con el dominio nuevo: https://gruppende.de/user/<nombre>
   const slug=slugUsuario(nombre||"");
   const url=urlUsuario(nombre,correo);
   const titulo=nombre?`Profil von ${nombre}`:undefined;
 
-  if(navigator.share){
-    // 1) Intentar compartir con la FOTO de perfil adjunta (WhatsApp, etc. la muestran directamente)
-    if(foto && navigator.canShare){
+  // 1) Copiar SIEMPRE el enlace al portapapeles y mostrarlo
+  let copiado=false;
+  try{ await navigator.clipboard.writeText(url); copiado=true; }catch(e){}
+  if(copiado&&btn){
+    const original=btn.innerHTML;
+    btn.classList.add("copiado");
+    btn.innerHTML='<span>✓</span> Link kopiert!';
+    setTimeout(()=>{ btn.classList.remove("copiado"); btn.innerHTML=original; },1800);
+  }
+  mostrarToast(copiado?`🔗 Link kopiert: ${url}`:`🔗 ${url}`,"🔗");
+  if(!copiado){ prompt("Link kopieren:",url); }
+
+  // 2) En móvil, además abrir el menú de compartir (WhatsApp, Telegram, etc.)
+  const esMovil=window.matchMedia&&window.matchMedia("(pointer:coarse)").matches;
+  if(!(navigator.share&&esMovil)) return;
+  try{
+    // Con la foto de perfil adjunta si el dispositivo lo permite; el enlace va siempre en el texto
+    if(foto&&navigator.canShare){
       try{
         const resp=await fetch(foto,{mode:"cors"});
         const blob=await resp.blob();
         const ext=(blob.type.split("/")[1]||"jpg").split("+")[0];
         const file=new File([blob],`${slug||"perfil"}.${ext}`,{type:blob.type});
         if(navigator.canShare({files:[file]})){
-          await navigator.share({title:titulo,text:url,files:[file]});
+          await navigator.share({title:titulo,text:`${titulo?titulo+"\n":""}${url}`,files:[file]});
           return;
         }
       }catch(e){
-        if(e && e.name==="AbortError") return; // el usuario cerró el share sheet
-        console.warn("compartirPerfilUsuario: no se pudo adjuntar la foto, se comparte solo el link.",e);
+        if(e&&e.name==="AbortError") return;
       }
     }
-    // 2) Sin foto adjunta: compartir solo el enlace (algunas apps generan su propia
-    //    vista previa a partir del enlace)
-    try{
-      await navigator.share({url,title:titulo});
-      return;
-    }catch(e){
-      if(e && e.name==="AbortError") return;
-    }
-  }
-
-  const original=btn.innerHTML;
-  navigator.clipboard.writeText(url).then(()=>{
-    btn.classList.add("copiado");
-    btn.innerHTML='<span>✓</span> Link kopiert!';
-    setTimeout(()=>{
-      btn.classList.remove("copiado");
-      btn.innerHTML=original;
-    },1800);
-  }).catch(()=>{
-    prompt("Link kopieren:",url);
-  });
+    await navigator.share({title:titulo,text:titulo,url});
+  }catch(e){ /* cancelado por el usuario */ }
 }
 
 /* ===== URL propia de cada perfil: https://gruppende.de/user/Lorenasmitt ===== */
