@@ -3947,6 +3947,8 @@ if(localStorage.getItem("grupohub_modo")==="oscuro"){
    AUTENTICACIÓN (Firebase Auth) + ADMINISTRADOR
    ========================================================= */
 const ADMIN_CORREO="cristhianzh1994@gmail.com";
+// Nombre público con el que se muestra la cuenta de administrador
+const ADMIN_NOMBRE="Lorena Smitt";
 const _DOMINIOS_EMAIL_PERMITIDOS=[
   "gmail.com",
   "hotmail.com","hotmail.de","hotmail.es","hotmail.co.uk","hotmail.fr",
@@ -4046,7 +4048,7 @@ async function _completarLogin(u,metodo){
   const correo=(u.email||"").toLowerCase();
   const esAdm=correo===ADMIN_CORREO&&u.emailVerified===true;
   const existente=await obtenerUsuarioFirestore(correo);
-  const nombre=(metodo==="google"?u.displayName:null)||(existente&&existente.nombre)||u.displayName||correo.split("@")[0];
+  const nombre=esAdm?ADMIN_NOMBRE:((metodo==="google"?u.displayName:null)||(existente&&existente.nombre)||u.displayName||correo.split("@")[0]);
   const datos={nombre,correo};
   if(!existente){ datos.metodo=metodo; datos.creadoEn=new Date().toISOString(); }
   // Limpieza: borra la contraseña en texto plano de cuentas antiguas
@@ -4128,12 +4130,13 @@ function _sincronizarSesionConAuth(u){
     const correo=(u.email||"").toLowerCase();
     const esAdm=correo===ADMIN_CORREO;
     if(ses&&ses.correo===correo){
+      if(esAdm&&ses.nombre!==ADMIN_NOMBRE){ ses.nombre=ADMIN_NOMBRE; localStorage.setItem("grupohub_sesion",JSON.stringify(ses)); pintarSesion(); }
       if(esAdm&&!ses.esAdmin){ ses.esAdmin=true; localStorage.setItem("grupohub_sesion",JSON.stringify(ses)); pintarSesion(); }
       else if(!esAdm&&ses.esAdmin){ delete ses.esAdmin; localStorage.setItem("grupohub_sesion",JSON.stringify(ses)); pintarSesion(); }
       return;
     }
     const prov=(u.providerData&&u.providerData[0]&&u.providerData[0].providerId)||"";
-    const nueva={nombre:u.displayName||correo.split("@")[0],correo,metodo:prov==="google.com"?"google":"correo"};
+    const nueva={nombre:esAdm?ADMIN_NOMBRE:(u.displayName||correo.split("@")[0]),correo,metodo:prov==="google.com"?"google":"correo"};
     if(esAdm) nueva.esAdmin=true;
     guardarSesion(nueva);
   }catch(e){ console.warn("_sincronizarSesionConAuth:",e); }
@@ -5624,7 +5627,7 @@ function contarNoLeidosCorreo(correo){
 }
 
 function obtenerNombrePorCorreo(correo){
-  if(correo===ADMIN_CORREO) return "Cristhian (Admin)";
+  if(correo===ADMIN_CORREO) return ADMIN_NOMBRE+" (Admin)";
   const soli=obtenerSolicitudes().find(s=>s.usuarioCorreo===correo);
   if(soli&&soli.usuarioNombre) return soli.usuarioNombre;
   const usuario=(_usuariosCache||[]).find(u=>u.correo===correo);
