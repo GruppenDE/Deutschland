@@ -2925,7 +2925,10 @@ async function guardarGrupoFirestore(g){
       { nombre:g.nombre, popularidad:base },
       { merge:true }
     );
-  }catch(e){ console.warn("FB guardarGrupo:",e); }
+  }catch(e){
+    console.warn("FB guardarGrupo:",e);
+    try{ mostrarToast("⚠️ Gruppe konnte nicht gespeichert werden ("+(e.code||e.message)+")","⚠️"); }catch(_){}
+  }
 }
 
 /* ─── OBTENER MIEMBROS REALES DEL GRUPO ───────────────────────── */
@@ -3295,7 +3298,8 @@ function publicarGrupo(){
 
   const solis=obtenerSolicitudes();
   solis.push(solicitud);
-  guardarSolicitudes(solis);
+  _solicitudesCache=solis;
+  guardarSolicitud(solicitud);
 
   // El chat de seguimiento solo existe para usuarios con cuenta (necesita un correo
   // para guardar/leer la conversación). Los invitados no podrán ver mensajes, así
@@ -4019,6 +4023,23 @@ function guardarSesion(user){
   localStorage.setItem("grupohub_sesion",JSON.stringify(user));
   pintarSesion();
 }
+// Si la sesión no trae la foto de perfil (p. ej. al iniciar sesión en otro navegador),
+// la busca en Firestore y actualiza el avatar de la cabecera.
+async function _completarFotoSesion(){
+  try{
+    const ses=obtenerSesion();
+    if(!ses||ses.foto) return;
+    const u=await obtenerUsuarioFirestore(ses.correo);
+    if(u&&u.foto){
+      const actual=obtenerSesion();
+      if(actual&&actual.correo===ses.correo){
+        actual.foto=u.foto;
+        localStorage.setItem("grupohub_sesion",JSON.stringify(actual));
+        pintarSesion();
+      }
+    }
+  }catch(e){ console.warn("_completarFotoSesion:",e); }
+}
 
 function abrirAuth(tab){
   document.getElementById("overlayAuth").classList.add("abierto");
@@ -4086,6 +4107,7 @@ async function _completarLogin(u,metodo){
   if(existente&&existente.pass!==undefined) datos.pass=firebase.firestore.FieldValue.delete();
   await guardarUsuarioFirestore(datos);
   const ses={nombre,correo,metodo};
+  if(existente&&existente.foto) ses.foto=existente.foto; // foto de perfil guardada en Firestore
   if(esAdm) ses.esAdmin=true;
   guardarSesion(ses);
   cerrarAuth();
@@ -4164,12 +4186,14 @@ function _sincronizarSesionConAuth(u){
       if(esAdm&&ses.nombre!==ADMIN_NOMBRE){ ses.nombre=ADMIN_NOMBRE; localStorage.setItem("grupohub_sesion",JSON.stringify(ses)); pintarSesion(); }
       if(esAdm&&!ses.esAdmin){ ses.esAdmin=true; localStorage.setItem("grupohub_sesion",JSON.stringify(ses)); pintarSesion(); }
       else if(!esAdm&&ses.esAdmin){ delete ses.esAdmin; localStorage.setItem("grupohub_sesion",JSON.stringify(ses)); pintarSesion(); }
+      _completarFotoSesion();
       return;
     }
     const prov=(u.providerData&&u.providerData[0]&&u.providerData[0].providerId)||"";
     const nueva={nombre:esAdm?ADMIN_NOMBRE:(u.displayName||correo.split("@")[0]),correo,metodo:prov==="google.com"?"google":"correo"};
     if(esAdm) nueva.esAdmin=true;
     guardarSesion(nueva);
+    _completarFotoSesion();
   }catch(e){ console.warn("_sincronizarSesionConAuth:",e); }
 }
 
@@ -4942,6 +4966,12 @@ async function cargarDatosUsuario(correo){
       if(snap2.exists) _chatsCache[correo]=snap2.data().mensajes||[];
     }catch(e2){console.warn("FB cargarChat:",e2);}
   }
+  try{
+    // Solicitudes del propio usuario (para "Meine Gruppen" y el estado aprobado/pendiente)
+    const snap=await _db.collection("solicitudes").where("usuarioCorreo","==",correo).get();
+    const propias=snap.docs.map(d=>d.data());
+    _solicitudesCache=[..._solicitudesCache.filter(x=>!propias.some(p=>p.id===x.id)),...propias];
+  }catch(e){console.warn("FB cargarMisSolicitudes:",e);}
   filtrar();
 }
 
@@ -5065,6 +5095,7 @@ async function initFirebase(){
   }
 
   try{ iniciarListenersChat(); }catch(e){ console.warn("iniciarListenersChat:",e); }
+  try{ iniciarListenerGrupos(); }catch(e){ console.warn("iniciarListenerGrupos:",e); }
   try{ iniciarListenerPopularidad(); }catch(e){ console.warn("iniciarListenerPopularidad:",e); }
   try{ verificarNotificacionGlobal(); }catch(e){ console.warn("verificarNotif:",e); }
   setTimeout(iniciarAutoRefreshMiembros, 3000);
@@ -5260,6 +5291,13 @@ window.addEventListener("appinstalled", ()=>{
    ========================================================= */
 let _solicitudesCache=[];
 function obtenerSolicitudes(){ return _solicitudesCache; }
+function guardarSolicitud(s){
+  return _db.collection("solicitudes").doc(s.id).set(s).then(()=>true).catch(e=>{
+    console.warn("FB sol:",e);
+    try{ mostrarToast("⚠️ Die Anfrage konnte nicht gespeichert werden ("+(e.code||e.message)+")","⚠️"); }catch(_){}
+    return false;
+  });
+}
 function guardarSolicitudes(lista){
   _solicitudesCache=lista;
   let avisado=false;
@@ -5519,7 +5557,49 @@ function attachUserChatListener(correo){
   },e=>console.warn("FB listener chat usuario:",e));
 }
 
+/* Grupos aprobados en tiempo real: aparecen en la lista y en el perfil sin recargar la página */
+let _listenerGrupos=null;
+function iniciarListenerGrupos(){
+  if(_listenerGrupos||typeof _db==="undefined"||!_db) return;
+  _listenerGrupos=_db.collection("grupos_extra").onSnapshot(snap=>{
+    let hayNuevos=false;
+    snap.docChanges().forEach(ch=>{
+      if(ch.type!=="added") return;
+      const g={...ch.doc.data()}; delete g.creadoEn;
+      if(!g.nombre||gruposExtra.some(e=>e.nombre===g.nombre)) return;
+      gruposExtra.push(g); grupos.push(g); hayNuevos=true;
+    });
+    if(hayNuevos){
+      try{ filtrar(); }catch(e){}
+      try{ refrescarPanelesPerfil(); }catch(e){}
+    }
+  },e=>console.warn("Listener grupos_extra:",e));
+}
+function refrescarPanelesPerfil(){
+  const pp=document.getElementById("panelPerfilUsuario");
+  if(pp&&pp.classList.contains("abierto")&&window._perfilCorreoActual) renderPerfilUsuario(window._perfilCorreoActual);
+  const pm=document.getElementById("panelMisGrupos");
+  const u=obtenerSesion();
+  if(pm&&pm.classList.contains("abierto")&&u) renderMisGrupos(u);
+}
+
+/* Solicitudes propias en tiempo real (el usuario ve cuándo el admin aprueba su grupo) */
+let _listenerMisSolis=null, _listenerMisSolisCorreo=null;
+function attachMisSolicitudesListener(){
+  const user=obtenerSesion();
+  if(!user||esAdmin(user)) return;
+  if(_listenerMisSolis&&_listenerMisSolisCorreo===user.correo) return;
+  if(_listenerMisSolis){ _listenerMisSolis(); _listenerMisSolis=null; }
+  _listenerMisSolisCorreo=user.correo;
+  _listenerMisSolis=_db.collection("solicitudes").where("usuarioCorreo","==",user.correo).onSnapshot(snap=>{
+    const propias=snap.docs.map(d=>d.data());
+    _solicitudesCache=[..._solicitudesCache.filter(x=>!propias.some(p=>p.id===x.id)),...propias];
+    try{ refrescarPanelesPerfil(); }catch(e){}
+  },e=>console.warn("Listener mis solicitudes:",e));
+}
+
 function desconectarListenersChat(){
+  if(_listenerMisSolis){_listenerMisSolis();_listenerMisSolis=null;_listenerMisSolisCorreo=null;}
   if(_listenerChatsAdmin){_listenerChatsAdmin();_listenerChatsAdmin=null;}
   if(_listenerChatUsuario){_listenerChatUsuario();_listenerChatUsuario=null;}
   _ultimoConteoMsj={};
@@ -5535,6 +5615,7 @@ function iniciarListenersChat(){
     attachAdminChatsListener();
     attachSolicitudesListener();
   } else {
+    attachMisSolicitudesListener();
     // Si nunca se guardó índice de lectura local, inicializarlo:
     // - Si hay mensajes con leido===false del admin → índice antes de ellos (para mostrar badge)
     // - Si todos leídos según Firestore → índice al final (no mostrar badge)
@@ -6284,6 +6365,7 @@ function abrirPerfilUsuario(correo){
         <div class="perfil-info-nombre"><h2>Profil wird geladen…</h2></div>
       </div>`;
   }
+  window._perfilCorreoActual=correo;
   renderPerfilUsuario(correo);
   document.getElementById("grid").style.display="none";
   document.getElementById("paginacion").style.display="none";
@@ -6407,7 +6489,7 @@ async function alternarSeguirUsuario(btn,correoObjetivo){
 }
 
 async function renderPerfilUsuario(correo,pagina){
-  const gruposUsuario=grupos.filter(g=>g.creadorCorreo===correo);
+  const gruposUsuario=grupos.filter(g=>(g.creadorCorreo||"").toLowerCase()===(correo||"").toLowerCase());
   if(pagina) _perfilUsuarioPagina=pagina;
   if(_perfilUsuarioCorreoActual!==correo){ _perfilUsuarioPagina=1; }
   _perfilUsuarioCorreoActual=correo;
