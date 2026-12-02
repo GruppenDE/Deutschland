@@ -295,14 +295,14 @@
     <h4>Erkunden</h4>
     <ul>
      <li><a href="/" onclick="reiniciar();return false;">✨ Alle Gruppen</a></li>
-     <li><a href="/groups/allgemein" onclick="return clickCategoria(event,'Viajes')">🌍 Allgemein</a></li>
-     <li><a href="/groups/adult" onclick="return clickCategoria(event,'+18')">🔞 +18</a></li>
-     <li><a href="/groups/singles" onclick="return clickCategoria(event,'Singles')">💘 Singles</a></li>
-     <li><a href="/groups/gaming" onclick="return clickCategoria(event,'Gaming')">🎮 Gaming</a></li>
-     <li><a href="/groups/freundschaft" onclick="return clickCategoria(event,'Programación')">🧑‍🤝‍🧑 Freundschaft</a></li>
-     <li><a href="/groups/anime-manga" onclick="return clickCategoria(event,'Estudio')">🎌 Anime & Manga</a></li>
-     <li><a href="/groups/serien-filme" onclick="return clickCategoria(event,'Empleo')">🎬 Serien & Filme</a></li>
-     <li><a href="/groups/musik" onclick="return clickCategoria(event,'Música')">🎵 Musik</a></li>
+     <li><a href="/groups/allgemein/page-1" onclick="return clickCategoria(event,'Viajes')">🌍 Allgemein</a></li>
+     <li><a href="/groups/adult/page-1" onclick="return clickCategoria(event,'+18')">🔞 +18</a></li>
+     <li><a href="/groups/singles/page-1" onclick="return clickCategoria(event,'Singles')">💘 Singles</a></li>
+     <li><a href="/groups/gaming/page-1" onclick="return clickCategoria(event,'Gaming')">🎮 Gaming</a></li>
+     <li><a href="/groups/freundschaft/page-1" onclick="return clickCategoria(event,'Programación')">🧑‍🤝‍🧑 Freundschaft</a></li>
+     <li><a href="/groups/anime-manga/page-1" onclick="return clickCategoria(event,'Estudio')">🎌 Anime & Manga</a></li>
+     <li><a href="/groups/serien-filme/page-1" onclick="return clickCategoria(event,'Empleo')">🎬 Serien & Filme</a></li>
+     <li><a href="/groups/musik/page-1" onclick="return clickCategoria(event,'Música')">🎵 Musik</a></li>
     </ul>
    </div>
    <div class="footer-col">
@@ -2856,32 +2856,57 @@ const categoriaSlug={
   "Programación":"freundschaft","Estudio":"anime-manga","Empleo":"serien-filme","Música":"musik"
 };
 const _tituloBase="Gruppen🇩🇪 - WhatsApp & Telegram Gruppen finden";
-function urlCategoria(nombre){ return categoriaSlug[nombre]?("/groups/"+categoriaSlug[nombre]):"/"; }
+function urlCategoria(nombre,pagina){
+  if(!categoriaSlug[nombre]) return "/";
+  const n=Math.max(1,parseInt(pagina,10)||1);
+  return "/groups/"+categoriaSlug[nombre]+"/page-"+n;   // p.ej. /groups/adult/page-1
+}
+// Acepta /groups/<slug>, /groups/<slug>/ y /groups/<slug>/page-<n>
+const _reRutaCategoria=/^\/groups\/([^/?#]+?)(?:\/page-(\d+))?\/?$/i;
 function categoriaDesdeURL(){
-  const m=location.pathname.match(/^\/groups\/([^/?#]+)\/?$/i);
+  const m=location.pathname.match(_reRutaCategoria);
   if(!m) return null;
   let sl=m[1]; try{ sl=decodeURIComponent(sl); }catch(e){}
   sl=sl.toLowerCase();
   for(const k in categoriaSlug){ if(categoriaSlug[k]===sl) return k; }
   return null;
 }
-function actualizarTituloCategoria(nombre){
+function paginaDesdeURL(){
+  const m=location.pathname.match(_reRutaCategoria);
+  const n=m&&m[2]?parseInt(m[2],10):1;
+  return n>=1?n:1;
+}
+function actualizarTituloCategoria(nombre,pagina){
   try{
     const l=categoriaLabel[nombre];
-    document.title=(nombre==="Todos"||!l)?_tituloBase:`${l} Gruppen – GruppenDE`;
+    const pg=Math.max(1,parseInt(pagina,10)||1);
+    document.title=(nombre==="Todos"||!l)?_tituloBase:(pg>1?`${l} Gruppen – Seite ${pg} – GruppenDE`:`${l} Gruppen – GruppenDE`);
     let c=document.querySelector('link[rel="canonical"]');
     if(!c){ c=document.createElement("link"); c.rel="canonical"; document.head.appendChild(c); }
-    c.href="https://gruppende.de"+urlCategoria(nombre);
+    c.href="https://gruppende.de"+urlCategoria(nombre,pg);
   }catch(e){}
 }
 function actualizarURLCategoria(nombre,reemplazar){
   try{
-    const destino=urlCategoria(nombre);
+    const destino=urlCategoria(nombre,paginaActual);
     if(location.pathname!==destino){
-      history[reemplazar?"replaceState":"pushState"]({cat:nombre},"",destino);
+      history[reemplazar?"replaceState":"pushState"]({cat:nombre,pag:paginaActual},"",destino);
     }
   }catch(e){ /* p.ej. file:// — ignorar */ }
-  actualizarTituloCategoria(nombre);
+  actualizarTituloCategoria(nombre,paginaActual);
+}
+// Mantiene la URL (/groups/<slug>/page-N) alineada con la página que se está viendo.
+// modo: "push" (el usuario cambió de página) o "replace" (corrección silenciosa).
+function sincronizarURLPagina(modo){
+  try{
+    if(categoriaActiva==="Todos"||!categoriaSlug[categoriaActiva]) return;
+    if(!/^\/groups(\/|$)/i.test(location.pathname)) return;
+    const destino=urlCategoria(categoriaActiva,paginaActual);
+    if(location.pathname!==destino){
+      history[modo==="push"?"pushState":"replaceState"]({cat:categoriaActiva,pag:paginaActual},"",destino);
+    }
+    actualizarTituloCategoria(categoriaActiva,paginaActual);
+  }catch(e){}
 }
 
 // Países disponibles para las gruppen (bandera + nombre)
@@ -2979,6 +3004,8 @@ async function guardarGrupoUsuario(g){
 const GRUPOS_POR_PAGINA=6;
 let paginaActual=1;
 let _cargandoGrupos=true;
+let _paginaDeseada=0;   // página pedida por la URL mientras aún cargan los grupos
+let _pagPendiente=1;    // página a aplicar tras confirmar el aviso de edad/foto
 const _splashInicio=Date.now(); window._splashInicio=_splashInicio;
 
 const grid=document.getElementById("grid");
@@ -3033,15 +3060,17 @@ function clickCategoria(e,nombre){
 function aplicarCategoria(nombre,opts){
   opts=opts||{};
   categoriaActiva=nombre;
-  paginaActual=1;
+  paginaActual=Math.max(1,parseInt(opts.pagina,10)||1);
+  _paginaDeseada=paginaActual>1?paginaActual:0;
   pintarCategorias();
   filtrar();
-  if(opts.sinURL) actualizarTituloCategoria(nombre); else actualizarURLCategoria(nombre);
+  if(opts.sinURL) actualizarTituloCategoria(nombre,paginaActual); else actualizarURLCategoria(nombre);
   if(!opts.sinScroll) window.scrollTo({top:0,behavior:"smooth"});
 }
 
 function elegirCategoria(nombre,opts){
   opts=opts||{};
+  _pagPendiente=Math.max(1,parseInt(opts.pagina,10)||1);
   if(nombre==="+18" && sessionStorage.getItem("grupohub_edad_ok")!=="1"){
     _catPendiente=nombre;
     document.getElementById("overlayEdad").classList.add("abierto");
@@ -3094,7 +3123,7 @@ function confirmarEdad(){
   document.getElementById("overlayEdad").classList.remove("abierto");
   const cat=_catPendiente||"+18";
   _catPendiente=null;
-  aplicarCategoria(cat,{sinScroll:true});
+  aplicarCategoria(cat,{sinScroll:true,pagina:_pagPendiente});
 }
 
 function rechazarEdad(){
@@ -3108,7 +3137,7 @@ function confirmarFotoAviso(){
   document.getElementById("overlayFotoAviso").classList.remove("abierto");
   const cat=_catPendiente;
   _catPendiente=null;
-  aplicarCategoria(cat,{sinScroll:true});
+  aplicarCategoria(cat,{sinScroll:true,pagina:_pagPendiente});
 }
 
 function cerrarFotoAviso(){
@@ -3423,8 +3452,11 @@ function pintar(arr){
     if(ptrLibre<totalPaginas) slots[ptrLibre].push(g);
   });
 
+  // Si la URL pedía una página (p.ej. /groups/adult/page-5), se respeta cuando terminan de cargar todos los grupos
+  if(!_cargandoGrupos && _paginaDeseada){ paginaActual=_paginaDeseada; _paginaDeseada=0; }
   if(paginaActual>totalPaginas) paginaActual=totalPaginas;
   const visibles=slots[paginaActual-1]||[];
+  if(!_cargandoGrupos) sincronizarURLPagina("replace");
 
   resultadoInfo.textContent=`${arr.length} Gruppe${arr.length===1?"":"n"} verfügbar · Seite ${paginaActual} von ${totalPaginas}`;
 
@@ -3546,6 +3578,8 @@ function pintarPaginacion(totalPaginas){
 
 function irPagina(n){
   paginaActual=n;
+  _paginaDeseada=0;
+  sincronizarURLPagina("push");   // /groups/<categoría>/page-N
   filtrar();
   window.scrollTo({top:grid.offsetTop-140,behavior:"smooth"});
 }
@@ -5036,7 +5070,7 @@ function iniciarCategoriaDesdeURL(){
   if(!/^\/groups(\/|$)/i.test(location.pathname)) return;
   const cat=categoriaDesdeURL();
   if(!cat){ actualizarURLCategoria("Todos",true); return; } // categoría desconocida → inicio
-  elegirCategoria(cat,{sinURL:true,sinScroll:true});
+  elegirCategoria(cat,{sinURL:true,sinScroll:true,pagina:paginaDesdeURL()});
 }
 window.addEventListener("popstate",function(){
   if(/^\/group\/join\//i.test(location.pathname)) return;
@@ -5044,8 +5078,12 @@ window.addEventListener("popstate",function(){
   const ppAbierto=document.getElementById("panelPerfilUsuario");
   if(ppAbierto&&ppAbierto.classList.contains("abierto")) cerrarPerfilUsuario(true);
   const cat=categoriaDesdeURL()||"Todos";
-  if(cat===categoriaActiva) return;
-  elegirCategoria(cat,{sinURL:true,sinScroll:true});
+  const pag=cat==="Todos"?1:paginaDesdeURL();
+  if(cat===categoriaActiva){
+    if(pag!==paginaActual){ paginaActual=pag; _paginaDeseada=0; filtrar(); window.scrollTo({top:grid.offsetTop-140,behavior:"smooth"}); }
+    return;
+  }
+  elegirCategoria(cat,{sinURL:true,sinScroll:true,pagina:pag});
 });
 
 async function initFirebase(){
